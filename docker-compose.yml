@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:14
+    environment:
+      POSTGRES_DB: pet_store
+      POSTGRES_USER: student
+      POSTGRES_PASSWORD: student
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./data:/data:ro
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "student", "-d", "pet_store"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_DB: pet_store
+      CLICKHOUSE_USER: student
+      CLICKHOUSE_PASSWORD: student
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - reports:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "student", "--password", "student", "--database", "pet_store", "--query", "SELECT 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  spark:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    volumes:
+      - ./etl.py:/app/etl.py:ro
+      - ./reports.sql:/app/reports.sql:ro
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[2]
+      - --driver-class-path
+      - /opt/postgresql.jar
+      - --jars
+      - /opt/postgresql.jar
+      - /app/etl.py
+
+volumes:
+  db:
+  reports:
